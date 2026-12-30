@@ -8,6 +8,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && jest --runInBand",
+    "test:integration": "npm run build && node --test integration/booking-decisions.cjs",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "db:migrate": "node --env-file-if-exists=.env database/run-sql.mjs database/001_create_equipment.sql database/002_create_booking.sql database/003_create_booking_settings.sql",
     "db:seed": "node --env-file-if-exists=.env database/run-sql.mjs database/seed_equipment.sql"

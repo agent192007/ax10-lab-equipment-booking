@@ -23,7 +23,7 @@ export class Database implements OnModuleDestroy {
     let discardConnection = false;
 
     try {
-      await client.query('BEGIN');
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;

@@ -7,7 +7,7 @@ import { getFreeQuantity } from '../booking/availability-calculator';
 import { getBookingDay } from '../booking/booking-day';
 import { createLabClock, getLabTimeZone, parseBookingInterval, SLOT_MINUTES } from '../booking/booking-interval';
 import type { BookingInterval } from '../booking/booking-interval';
-import { assertEquipmentId } from './equipment-id';
+import { assertUuid } from '../identifier';
 import { EquipmentRepository } from './equipment.repository';
 
 @Injectable()
@@ -18,7 +18,7 @@ export class AvailabilityService {
   constructor(private readonly equipmentRepository: EquipmentRepository) {}
 
   async check(equipmentId: string, start: unknown, end: unknown) {
-    assertEquipmentId(equipmentId);
+    assertUuid(equipmentId, 'EQUIPMENT');
     const interval = parseBookingInterval(start, end, this.labClock);
     const schedule = await this.loadSchedule(equipmentId, interval);
 
@@ -30,7 +30,7 @@ export class AvailabilityService {
   }
 
   async dailySlots(equipmentId: string, dateInput: unknown) {
-    assertEquipmentId(equipmentId);
+    assertUuid(equipmentId, 'EQUIPMENT');
     const day = getBookingDay(dateInput, this.timeZone);
     const schedule = await this.loadSchedule(equipmentId, day.interval);
 

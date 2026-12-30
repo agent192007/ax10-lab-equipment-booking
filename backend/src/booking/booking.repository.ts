@@ -61,6 +61,44 @@ export class BookingRepository {
     return rows;
   }
 
+  async lockEquipmentForBooking(bookingId: string, client: PoolClient): Promise<boolean> {
+    const { rowCount } = await client.query(
+      `SELECT e.id
+       FROM booking b
+       JOIN equipment e ON e.id = b.equipment_id
+       WHERE b.id = $1
+       FOR UPDATE OF e`,
+      [bookingId],
+    );
+
+    return rowCount === 1;
+  }
+
+  async lockBooking(bookingId: string, client: PoolClient): Promise<Booking | null> {
+    const { rows } = await client.query<Booking>(
+      `SELECT ${bookingFields}
+       FROM booking
+       WHERE id = $1
+       FOR UPDATE`,
+      [bookingId],
+    );
+
+    return rows[0] ?? null;
+  }
+
+  async setDecision(bookingId: string, status: 'APPROVED' | 'REJECTED', client: PoolClient): Promise<Booking | null> {
+    const { rows } = await client.query<Booking>(
+      `UPDATE booking
+       SET status = $2
+       WHERE id = $1 AND status = 'PENDING'
+         AND ($2 = 'REJECTED' OR start_time > clock_timestamp())
+       RETURNING ${bookingFields}`,
+      [bookingId, status],
+    );
+
+    return rows[0] ?? null;
+  }
+
   async getMaxBookingMinutes(client?: PoolClient): Promise<number> {
     const connection = client ?? this.database.pool;
     const { rows } = await connection.query<PolicyRow>(

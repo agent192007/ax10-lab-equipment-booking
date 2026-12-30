@@ -49,9 +49,17 @@ The date is a calendar day in the lab's time zone. The response contains `equipm
 | --- | --- |
 | `POST /api/bookings` | Send `equipmentId`, `studentRegNo`, `studentName`, `quantity`, `startTime` and `endTime`. A valid request returns `201` with status `PENDING`. |
 | `GET /api/bookings?status=PENDING` | List pending requests newest first. Omit `status` to list all requests. The supported filters are `PENDING`, `APPROVED` and `REJECTED`. |
+| `PATCH /api/bookings/:id/approve` | Approve a pending request with a future start if the requested quantity is free throughout the interval. |
+| `PATCH /api/bookings/:id/reject` | Reject a pending request, including one whose start time has passed. |
 | `GET /api/settings/booking` | Read `maxBookingHours` for the booking form. |
 | `PATCH /api/settings/booking` | Set the cap from the admin view. Send a JSON body such as `{ "maxBookingHours": 1.5 }`. |
 
 The cap defaults to 24 hours and accepts 15-minute increments. It measures elapsed time, so 23:45 to 00:15 the next day uses 30 minutes. The server applies the saved cap at submission and requires the start to be in the future. A pending request can be submitted when all units in its interval are in use, provided its quantity fits the total inventory.
 
 Run `npm test` from `backend` to check overlap calculations, slot validation, daily availability and booking policy.
+
+## Test booking decisions
+
+Approval locks the equipment row, then checks the pending request and available stock on the same PostgreSQL connection. A competing approval waits for that equipment row and checks stock again before it can reserve units. Rejection locks the request itself.
+
+From `backend`, set `TEST_DATABASE_URL` to a PostgreSQL connection string with permission to create a schema and run `npm run test:integration`. The test creates and removes its own schema.

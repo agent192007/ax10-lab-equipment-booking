@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { ApprovedBooking } from '../booking/availability-calculator';
 import type { BookingInterval } from '../booking/booking-interval';
 import { Database } from '../database';
@@ -43,8 +43,12 @@ export class EquipmentRepository {
     return rows[0]?.totalQuantity ?? null;
   }
 
-  async findApprovedSchedule(equipmentId: string, interval: BookingInterval): Promise<EquipmentSchedule | null> {
-    const { rows } = await this.database.pool.query<ScheduleRow>(
+  async findApprovedSchedule(
+    equipmentId: string,
+    interval: BookingInterval,
+    connection: Pool | PoolClient = this.database.pool,
+  ): Promise<EquipmentSchedule | null> {
+    const { rows } = await connection.query<ScheduleRow>(
       `SELECT e.id AS "equipmentId", e.total_quantity AS "totalQuantity",
               b.start_time AS "startTime", b.end_time AS "endTime", b.quantity
        FROM equipment e

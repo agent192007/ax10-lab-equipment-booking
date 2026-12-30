@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assertEquipmentId } from '../equipment/equipment-id';
+import { assertUuid } from '../identifier';
 import { parseBookingInterval } from './booking-interval';
 import type { BookingInterval } from './booking-interval';
 
@@ -19,7 +19,7 @@ export function parseBookingRequest(input: unknown, labClock: Intl.DateTimeForma
   }
 
   const { equipmentId, studentRegNo, studentName, quantity, startTime, endTime } = input as Record<string, unknown>;
-  assertEquipmentId(equipmentId);
+  assertUuid(equipmentId, 'EQUIPMENT');
 
   if (typeof studentRegNo !== 'string' || !studentRegNo.trim() ||
       typeof studentName !== 'string' || !studentName.trim()) {

@@ -1,15 +1,27 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { Database } from '../database';
 import { EquipmentRepository } from '../equipment/equipment.repository';
+import { assertUuid } from '../identifier';
+import { getFreeQuantity } from './availability-calculator';
 import { createLabClock, SLOT_MINUTES } from './booking-interval';
 import { parseBookingRequest, parseBookingStatus } from './booking-request';
 import { BookingRepository } from './booking.repository';
+
+function bookingNotFound(): NotFoundException {
+  return new NotFoundException({ code: 'BOOKING_NOT_FOUND', message: 'Booking was not found.' });
+}
+
+function startHasPassed(): ConflictException {
+  return new ConflictException({ code: 'BOOKING_START_PASSED', message: 'The booking start time has passed.' });
+}
 
 function bookingStorageError(cause: unknown): never {
   if (cause instanceof HttpException) {
@@ -72,6 +84,75 @@ export class BookingService {
 
   async list(statusInput: unknown) {
     return this.bookings.list(parseBookingStatus(statusInput)).catch(bookingStorageError);
+  }
+
+  async approve(bookingId: string) {
+    assertUuid(bookingId, 'BOOKING');
+
+    return this.database.transaction(async (client) => {
+      const equipmentLocked = await this.bookings.lockEquipmentForBooking(bookingId, client);
+      if (!equipmentLocked) {
+        throw bookingNotFound();
+      }
+
+      const booking = await this.lockPendingBooking(bookingId, client);
+      const interval = { start: booking.startTime.getTime(), end: booking.endTime.getTime() };
+      if (interval.start <= Date.now()) {
+        throw startHasPassed();
+      }
+
+      const schedule = await this.equipment.findApprovedSchedule(booking.equipmentId, interval, client);
+      if (!schedule) {
+        throw new Error('The booking equipment is missing.');
+      }
+
+      const available = getFreeQuantity(schedule.totalQuantity, interval, schedule.bookings);
+      if (booking.quantity > available) {
+        throw new ConflictException({
+          code: 'INSUFFICIENT_AVAILABILITY',
+          message: available === 1 ? 'Only 1 unit is available' : `Only ${available} units are available`,
+          details: { available },
+        });
+      }
+
+      const approved = await this.bookings.setDecision(bookingId, 'APPROVED', client);
+      if (!approved) {
+        throw startHasPassed();
+      }
+
+      return approved;
+    }).catch(bookingStorageError);
+  }
+
+  async reject(bookingId: string) {
+    assertUuid(bookingId, 'BOOKING');
+
+    return this.database.transaction(async (client) => {
+      await this.lockPendingBooking(bookingId, client);
+      const rejected = await this.bookings.setDecision(bookingId, 'REJECTED', client);
+      if (!rejected) {
+        throw new Error('Could not save the booking rejection.');
+      }
+
+      return rejected;
+    }).catch(bookingStorageError);
+  }
+
+  private async lockPendingBooking(bookingId: string, client: PoolClient) {
+    const booking = await this.bookings.lockBooking(bookingId, client);
+    if (!booking) {
+      throw bookingNotFound();
+    }
+
+    if (booking.status !== 'PENDING') {
+      throw new ConflictException({
+        code: 'BOOKING_ALREADY_DECIDED',
+        message: 'Only pending bookings can be approved or rejected.',
+        details: { status: booking.status },
+      });
+    }
+
+    return booking;
   }
 
   async getPolicy() {
