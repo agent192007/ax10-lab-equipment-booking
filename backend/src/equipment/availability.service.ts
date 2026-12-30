@@ -1,30 +1,24 @@
 import {
-  BadRequestException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { getFreeQuantity } from '../booking/availability-calculator';
 import { getBookingDay } from '../booking/booking-day';
-import { parseBookingInterval, SLOT_MINUTES } from '../booking/booking-interval';
+import { createLabClock, getLabTimeZone, parseBookingInterval, SLOT_MINUTES } from '../booking/booking-interval';
 import type { BookingInterval } from '../booking/booking-interval';
+import { assertEquipmentId } from './equipment-id';
 import { EquipmentRepository } from './equipment.repository';
-
-const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 @Injectable()
 export class AvailabilityService {
-  private readonly timeZone = process.env.LAB_TIME_ZONE ?? 'Asia/Kolkata';
-  private readonly labClock = new Intl.DateTimeFormat('en-GB', {
-    timeZone: this.timeZone,
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  private readonly timeZone = getLabTimeZone();
+  private readonly labClock = createLabClock(this.timeZone);
 
   constructor(private readonly equipmentRepository: EquipmentRepository) {}
 
   async check(equipmentId: string, start: unknown, end: unknown) {
-    this.validateEquipmentId(equipmentId);
+    assertEquipmentId(equipmentId);
     const interval = parseBookingInterval(start, end, this.labClock);
     const schedule = await this.loadSchedule(equipmentId, interval);
 
@@ -36,7 +30,7 @@ export class AvailabilityService {
   }
 
   async dailySlots(equipmentId: string, dateInput: unknown) {
-    this.validateEquipmentId(equipmentId);
+    assertEquipmentId(equipmentId);
     const day = getBookingDay(dateInput, this.timeZone);
     const schedule = await this.loadSchedule(equipmentId, day.interval);
 
@@ -52,15 +46,6 @@ export class AvailabilityService {
         freeQuantity: getFreeQuantity(schedule.totalQuantity, slot, schedule.bookings),
       })),
     };
-  }
-
-  private validateEquipmentId(equipmentId: string): void {
-    if (!uuid.test(equipmentId)) {
-      throw new BadRequestException({
-        code: 'INVALID_EQUIPMENT_ID',
-        message: 'Equipment ID must be a UUID.',
-      });
-    }
   }
 
   private async loadSchedule(equipmentId: string, interval: BookingInterval) {

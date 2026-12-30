@@ -9,6 +9,14 @@ export interface BookingInterval {
   end: number;
 }
 
+export function getLabTimeZone(): string {
+  return process.env.LAB_TIME_ZONE ?? 'Asia/Kolkata';
+}
+
+export function createLabClock(timeZone = getLabTimeZone()): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-GB', { timeZone, minute: '2-digit', second: '2-digit' });
+}
+
 function parseTimestamp(value: unknown): number | null {
   if (typeof value !== 'string' || !isoTimestamp.test(value) || value.startsWith('0000-')) {
     return null;

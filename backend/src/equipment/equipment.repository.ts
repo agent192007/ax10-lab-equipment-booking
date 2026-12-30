@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import type { ApprovedBooking } from '../booking/availability-calculator';
 import type { BookingInterval } from '../booking/booking-interval';
 import { Database } from '../database';
@@ -32,6 +33,14 @@ export class EquipmentRepository {
     );
 
     return result.rows;
+  }
+
+  async findTotalQuantity(equipmentId: string, client: PoolClient): Promise<number | null> {
+    const { rows } = await client.query<{ totalQuantity: number }>(
+      'SELECT total_quantity AS "totalQuantity" FROM equipment WHERE id = $1',
+      [equipmentId],
+    );
+    return rows[0]?.totalQuantity ?? null;
   }
 
   async findApprovedSchedule(equipmentId: string, interval: BookingInterval): Promise<EquipmentSchedule | null> {

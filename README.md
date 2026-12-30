@@ -1,6 +1,6 @@
 # Lab Equipment Booking System
 
-The NestJS API lists equipment and checks availability against approved bookings in PostgreSQL.
+The NestJS API lists equipment, checks availability and accepts booking requests in PostgreSQL.
 
 The [reviewed design document](output/docx/AX10_Lab_Equipment_Booking_Design.docx) describes the full assessment and the planned booking rules.
 
@@ -43,4 +43,15 @@ GET /api/equipment/2d068b66-cc21-43b9-9940-0f0edfef5906/availability/slots?date=
 
 The date is a calendar day in the lab's time zone. The response contains `equipmentId`, `totalQuantity`, `date`, `timeZone`, `slotMinutes`, and `slots`. Each slot has a UTC `start` and `end` timestamp and its `freeQuantity`. A normal day in `Asia/Kolkata` has 96 slots. The selected-interval endpoint accepts intervals that cross midnight.
 
-Run `npm test` from `backend` to check overlap calculations, slot validation and daily availability.
+## Submit and review requests
+
+| Request | Use |
+| --- | --- |
+| `POST /api/bookings` | Send `equipmentId`, `studentRegNo`, `studentName`, `quantity`, `startTime` and `endTime`. A valid request returns `201` with status `PENDING`. |
+| `GET /api/bookings?status=PENDING` | List pending requests newest first. Omit `status` to list all requests. The supported filters are `PENDING`, `APPROVED` and `REJECTED`. |
+| `GET /api/settings/booking` | Read `maxBookingHours` for the booking form. |
+| `PATCH /api/settings/booking` | Set the cap from the admin view. Send a JSON body such as `{ "maxBookingHours": 1.5 }`. |
+
+The cap defaults to 24 hours and accepts 15-minute increments. It measures elapsed time, so 23:45 to 00:15 the next day uses 30 minutes. The server applies the saved cap at submission and requires the start to be in the future. A pending request can be submitted when all units in its interval are in use, provided its quantity fits the total inventory.
+
+Run `npm test` from `backend` to check overlap calculations, slot validation, daily availability and booking policy.
