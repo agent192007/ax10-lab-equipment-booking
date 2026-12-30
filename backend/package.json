@@ -7,11 +7,13 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "npm run build && jest --runInBand",
     "start": "node --env-file-if-exists=.env dist/main.js",
-    "db:migrate": "node --env-file-if-exists=.env database/run-sql.mjs database/001_create_equipment.sql",
+    "db:migrate": "node --env-file-if-exists=.env database/run-sql.mjs database/001_create_equipment.sql database/002_create_booking.sql",
     "db:seed": "node --env-file-if-exists=.env database/run-sql.mjs database/seed_equipment.sql"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "^0.5.1",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
@@ -22,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/pg": "^8.0.0",
+    "jest": "^30.5.2",
     "typescript": "~5.9.3"
   }
 }

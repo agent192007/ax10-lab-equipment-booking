@@ -1,9 +1,13 @@
-import { Controller, Get, InternalServerErrorException } from '@nestjs/common';
+import { Controller, Get, InternalServerErrorException, Param, Query } from '@nestjs/common';
+import { AvailabilityService } from './availability.service';
 import { Equipment, EquipmentRepository } from './equipment.repository';
 
 @Controller('equipment')
 export class EquipmentController {
-  constructor(private readonly equipmentRepository: EquipmentRepository) {}
+  constructor(
+    private readonly equipmentRepository: EquipmentRepository,
+    private readonly availability: AvailabilityService,
+  ) {}
 
   @Get()
   async list(): Promise<Equipment[]> {
@@ -15,5 +19,15 @@ export class EquipmentController {
         { cause },
       );
     }
+  }
+
+  @Get(':id/availability')
+  checkAvailability(@Param('id') id: string, @Query('start') start: unknown, @Query('end') end: unknown) {
+    return this.availability.check(id, start, end);
+  }
+
+  @Get(':id/availability/slots')
+  getDailySlots(@Param('id') id: string, @Query('date') date: unknown) {
+    return this.availability.dailySlots(id, date);
   }
 }

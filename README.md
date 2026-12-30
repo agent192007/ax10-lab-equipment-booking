@@ -1,12 +1,12 @@
 # Lab Equipment Booking System
 
-Phase 1 provides the equipment catalog through a NestJS API backed by PostgreSQL.
+The NestJS API lists equipment and checks availability against approved bookings in PostgreSQL.
 
 The [reviewed design document](output/docx/AX10_Lab_Equipment_Booking_Design.docx) describes the full assessment and the planned booking rules.
 
-## Run the catalog locally
+## Run locally
 
-Use Node.js 24 or later and an empty PostgreSQL database. In VS Code, open a terminal in the project folder and run:
+Use Node.js 24 or later and a PostgreSQL database. In VS Code, open a terminal in the project folder and run:
 
 ```powershell
 cd backend
@@ -14,7 +14,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Set `DATABASE_URL` in `backend/.env` to your database connection string. Then run:
+Set `DATABASE_URL` in `backend/.env` to your database connection string. `LAB_TIME_ZONE` defaults to `Asia/Kolkata` and controls the 15-minute slot boundaries. Then run:
 
 ```powershell
 npm run db:migrate
@@ -24,3 +24,23 @@ npm start
 ```
 
 Open [the equipment endpoint](http://127.0.0.1:3000/api/equipment). It returns one record per equipment type with its `id`, `name`, and `totalQuantity`. The seed adds five Arduino kits and two oscilloscopes. Re-running it keeps the same two sample records.
+
+## Check availability
+
+Send `start` and `end` as ISO 8601 timestamps with explicit offsets. This request checks Arduino kits for 10:00–10:30 India time. When building the URL by hand, encode a positive offset with `%2B`.
+
+```text
+GET /api/equipment/2d068b66-cc21-43b9-9940-0f0edfef5906/availability?start=2027-01-15T10:00%2B05:30&end=2027-01-15T10:30%2B05:30
+```
+
+The response has `equipmentId`, `totalQuantity`, and `freeQuantity`. `freeQuantity` is the smallest free count across the interval. On a newly seeded database, all five Arduino kits are free.
+
+## Load a day of slots
+
+```text
+GET /api/equipment/2d068b66-cc21-43b9-9940-0f0edfef5906/availability/slots?date=2027-01-15
+```
+
+The date is a calendar day in the lab's time zone. The response contains `equipmentId`, `totalQuantity`, `date`, `timeZone`, `slotMinutes`, and `slots`. Each slot has a UTC `start` and `end` timestamp and its `freeQuantity`. A normal day in `Asia/Kolkata` has 96 slots. The selected-interval endpoint accepts intervals that cross midnight.
+
+Run `npm test` from `backend` to check overlap calculations, slot validation and daily availability.
