@@ -42,6 +42,8 @@ jobs:
         run: |
           npm --prefix backend ci
           npm --prefix frontend ci
+      - name: Lint the API and frontend
+        run: npm --prefix frontend run lint
       - name: API type check and unit tests
         run: npm --prefix backend test
       - name: PostgreSQL integration tests

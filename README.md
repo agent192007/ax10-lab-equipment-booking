@@ -79,4 +79,4 @@ From `backend`, set `TEST_DATABASE_URL` to a PostgreSQL connection string with p
 
 ## CI and deployment
 
-GitHub Actions builds both apps and checks booking rules, PostgreSQL decisions, and desktop and mobile workflows on each push and pull request. A successful run on `main` can deploy the assessment demo to Vercel. See the [Phase 6 deployment guide](docs/phase-6-deployment.md) for the test plan and hosting setup.
+GitHub Actions lints and builds both apps and checks booking rules, PostgreSQL decisions, and desktop and mobile workflows on each push and pull request. Run `npm --prefix frontend run lint` locally to check both source trees. A successful run on `main` can deploy the assessment demo to Vercel. See the [Phase 6 deployment guide](docs/phase-6-deployment.md) for the test plan and hosting setup.
