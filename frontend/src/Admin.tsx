@@ -93,6 +93,7 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
   const inFlight = useRef(new Set<string>());
   const bookings = useResource<Booking[]>(filter === 'ALL' ? '/bookings' : `/bookings?${new URLSearchParams({ status: filter })}`);
   const names = new Map(equipment.map(({ id, name }) => [id, name]));
+  const totalUnits = equipment.reduce((total, item) => total + item.totalQuantity, 0);
 
   async function decide(booking: Booking, decision: Decision) {
     const { id } = booking;
@@ -143,6 +144,20 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
   return (
     <>
       <p className="muted admin-time">Lab time ({zone})</p>
+      <section className="card admin-inventory" aria-labelledby="inventory-title">
+        <h2 id="inventory-title">Equipment inventory</h2>
+        <p className="metadata">{equipment.length} equipment {equipment.length === 1 ? 'type' : 'types'} · {totalUnits} total {totalUnits === 1 ? 'unit' : 'units'}</p>
+        {equipment.length > 0 && (
+          <dl>
+            {equipment.map(({ id, name, totalQuantity }) => (
+              <div key={id}>
+                <dt>{name}</dt>
+                <dd>Max {totalQuantity} {totalQuantity === 1 ? 'unit' : 'units'}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
       <div className="admin-grid">
         <section aria-label="Booking requests">
           <div className="filters" role="group" aria-label="Filter requests">

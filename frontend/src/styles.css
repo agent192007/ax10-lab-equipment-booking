@@ -174,6 +174,10 @@ label input { font-weight: 400; }
 .booking-id { display: block; overflow-wrap: anywhere; }
 
 .admin-time { margin-block: -.7rem 1.25rem; font-size: .9rem; }
+.admin-inventory { margin-bottom: 1.25rem; }
+.admin-inventory dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: .75rem 0 0; }
+.admin-inventory dt { font-weight: 600; }
+.admin-inventory dd { margin: 0; }
 .admin-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(270px, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; max-width: 425px; padding: .2rem; border-radius: .85rem; background: var(--soft); }
 .filters .button { padding-inline: .2rem; border-color: transparent; background: transparent; }
