@@ -1,17 +1,33 @@
-# Lab Equipment Booking System
+# AX10 Lab Equipment Booking System
 
-The NestJS API lists equipment, checks availability and accepts booking requests in PostgreSQL.
+Students request lab equipment in 15-minute slots. Admins review requests, approve or reject them, and set the maximum booking duration. The demo uses a Student / Admin view switch. Use sample names and registration numbers.
+
+- [Live booking demo](https://ax10-lab-booking.vercel.app)
+- [Live equipment API](https://ax10-lab-booking-api.vercel.app/api/equipment)
 
 The [reviewed design document](output/docx/AX10_Lab_Equipment_Booking_Design.docx) describes the full assessment and the planned booking rules.
 
+## Architecture
+
+| Location | Responsibility |
+| --- | --- |
+| `frontend/` | React, TypeScript and Vite for the student and admin views. |
+| `backend/src/` | NestJS controllers handle HTTP requests. Services enforce booking rules. Repositories issue PostgreSQL queries. |
+| `backend/database/` | SQL migrations and seed data for inventory, bookings and settings. |
+| `.github/workflows/ci.yml` | GitHub Actions runs checks and gates Vercel deployments from `main`. |
+
+Each equipment type has an ID and a quantity. Only approved bookings reserve stock. For a selected interval, the API subtracts peak simultaneous approved usage from the equipment quantity. A booking ending at 10:15 leaves its units available for a booking starting at 10:15.
+
+During approval, PostgreSQL locks the equipment row while the API checks stock and records the decision. If two admins try to approve overlapping requests for the last unit, one succeeds. The other receives HTTP 409 and its request stays pending.
+
 ## Run locally
 
-Use Node.js 24 or later and a PostgreSQL database. In VS Code, open a terminal in the project folder and run:
+Use Node.js 24 or later and a disposable PostgreSQL database for local development. Open a terminal at the repository root. On Windows PowerShell, use `npm.cmd` if PowerShell blocks `npm.ps1`.
 
 ```powershell
 cd backend
 npm ci
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Set `DATABASE_URL` in `backend/.env` to your database connection string. `LAB_TIME_ZONE` defaults to `Asia/Kolkata` and controls the 15-minute slot boundaries. Then run:
@@ -71,12 +87,22 @@ The cap defaults to 24 hours and accepts 15-minute increments. It measures elaps
 
 Run `npm test` from `backend` to check overlap calculations, slot validation, daily availability and booking policy.
 
-## Test booking decisions
+## Run the checks
 
-Approval locks the equipment row, then checks the pending request and available stock on the same PostgreSQL connection. A competing approval waits for that equipment row and checks stock again before it can reserve units. Rejection locks the request itself.
+Run the commands from the repository root after installing dependencies in both apps. Set `TEST_DATABASE_URL` to a test PostgreSQL database whose user can create schemas. The integration and browser suites create and remove their own schemas.
 
-From `backend`, set `TEST_DATABASE_URL` to a PostgreSQL connection string with permission to create a schema and run `npm run test:integration`. The test creates and removes its own schema.
+| Command | What it checks |
+| --- | --- |
+| `npm --prefix frontend run lint` | Lint both TypeScript source trees. |
+| `npm --prefix backend test` | Build the API and test overlap math, slot boundaries, overnight bookings and the duration cap. |
+| `npm --prefix backend run test:integration` | Run real HTTP requests and verify PostgreSQL decisions, including competing approvals for the last unit. |
+| `npm --prefix frontend run build` | Type-check and compile the production UI. |
+| `npm --prefix frontend run test:e2e` | Check student and admin workflows at desktop and phone widths. |
+| `node frontend/test/deployment-smoke.mjs https://ax10-lab-booking.vercel.app https://ax10-lab-booking-api.vercel.app` | Check that the live UI loads the seeded equipment from the API and that the API allows the UI origin. |
 
 ## CI and deployment
 
-GitHub Actions lints and builds both apps and checks booking rules, PostgreSQL decisions, and desktop and mobile workflows on each push and pull request. Run `npm --prefix frontend run lint` locally to check both source trees. A successful run on `main` can deploy the assessment demo to Vercel. See the [Phase 6 deployment guide](docs/phase-6-deployment.md) for the test plan and hosting setup.
+GitHub Actions checks every push and pull request. The deployment job depends on the checks passing and runs from `main` when Vercel credentials are configured and deployment is enabled. Vercel hosts the API and UI as separate projects. Neon hosts the seeded PostgreSQL database. See the [deployment guide](docs/phase-6-deployment.md) for configuration.
+
+- [Intentional failure branch](https://github.com/agent192007/ax10-lab-equipment-booking/tree/demo/failing-pipeline) contains a failing unit test for the assessment. Keep this branch out of `main`.
+- [Recorded failed run](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52940652232) failed at the unit-test step and skipped the deployment job. [Passing rerun after the revert](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52940772306).
