@@ -79,5 +79,3 @@ describe('parseBookingInterval', () => {
     expect(() => parseBookingInterval(start, end, india)).toThrow('Send start and end as ISO 8601');
   });
 });
-
-test('deliberate failure to verify the CI gate', () => { expect(1).toBe(2); });
