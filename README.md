@@ -25,6 +25,19 @@ npm start
 
 Open [the equipment endpoint](http://127.0.0.1:3000/api/equipment). It returns one record per equipment type with its `id`, `name`, and `totalQuantity`. The seed adds five Arduino kits and two oscilloscopes. Re-running it keeps the same two sample records.
 
+## Run the booking UI
+
+With the API running, run these commands from the repository root and open [the booking UI](http://127.0.0.1:5173).
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+The Student and Admin demo views share the theme preference. The Vite development server forwards `/api` to `http://127.0.0.1:3000`. Set `AX10_API_TARGET` to use a different local API address. The slot response supplies the lab time zone.
+
+Run `npm --prefix frontend run build` for the type check and build. Run `npm --prefix frontend run test:e2e` for the desktop and phone-width browser tests. These use Chrome or Playwright Chromium and create and remove a separate PostgreSQL schema in the configured database. Set `TEST_DATABASE_URL` to choose the database, or use `backend/.env`. If Chrome is unavailable, install Chromium with `npx --prefix frontend playwright install chromium`.
+
 ## Check availability
 
 Send `start` and `end` as ISO 8601 timestamps with explicit offsets. This request checks Arduino kits for 10:00–10:30 India time. When building the URL by hand, encode a positive offset with `%2B`.
