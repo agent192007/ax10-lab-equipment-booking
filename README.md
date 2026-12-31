@@ -16,10 +16,6 @@ The [reviewed design document](output/docx/AX10_Lab_Equipment_Booking_Design.doc
 | `backend/database/` | SQL migrations and seed data for inventory, bookings and settings. |
 | `.github/workflows/ci.yml` | GitHub Actions runs checks and gates Vercel deployments from `main`. |
 
-Each equipment type has an ID and a quantity. Only approved bookings reserve stock. For a selected interval, the API subtracts peak simultaneous approved usage from the equipment quantity. A booking ending at 10:15 leaves its units available for a booking starting at 10:15.
-
-During approval, PostgreSQL locks the equipment row while the API checks stock and records the decision. If two admins try to approve overlapping requests for the last unit, one succeeds. The other receives HTTP 409 and its request stays pending.
-
 ## Run locally
 
 Use Node.js 24 or later and a disposable PostgreSQL database for local development. Open a terminal at the repository root. On Windows PowerShell, use `npm.cmd` if PowerShell blocks `npm.ps1`.
@@ -30,7 +26,7 @@ npm ci
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `DATABASE_URL` in `backend/.env` to your database connection string. `LAB_TIME_ZONE` defaults to `Asia/Kolkata` and controls the 15-minute slot boundaries. Then run:
+On macOS or Linux, use `cp -n .env.example .env` for the copy step. Create an empty development database and set `DATABASE_URL` in `backend/.env` to its connection string. `LAB_TIME_ZONE` defaults to `Asia/Kolkata` and controls the 15-minute slot boundaries. Then run:
 
 ```powershell
 npm run db:migrate
@@ -52,7 +48,29 @@ npm --prefix frontend run dev
 
 The Student and Admin demo views share the theme preference. The Vite development server forwards `/api` to `http://127.0.0.1:3000`. Set `AX10_API_TARGET` to use a different local API address. The slot response supplies the lab time zone.
 
-Run `npm --prefix frontend run build` for the type check and build. Run `npm --prefix frontend run test:e2e` for the desktop and phone-width browser tests. These use Chrome or Playwright Chromium and create and remove a separate PostgreSQL schema in the configured database. Set `TEST_DATABASE_URL` to choose the database, or use `backend/.env`. If Chrome is unavailable, install Chromium with `npx --prefix frontend playwright install chromium`.
+## Assumptions and design decisions
+
+| Decision | Reason |
+| --- | --- |
+| Track equipment types and quantities. Physical units of a type are interchangeable. | The booking decision depends on how many units are free. Individual asset records would add work to the demo without changing that decision. |
+| Start and end times use 15-minute boundaries in the lab's time zone. Requests start in the future and can cross midnight. The admin can change the maximum elapsed duration, which defaults to 24 hours. | A quarter-hour grid gives students useful choices while keeping the picker readable. A duration limit controls how long equipment can be requested across calendar days. |
+| Students enter a name and a registration number. The registration number is stored as text. | The name helps admins read the queue, and storing the number as text preserves leading zeroes. |
+| Pending requests can be submitted when stock is short, up to the total quantity owned. Only an approved request reserves units. | Students can still ask for a time, and admins can review competing requests before committing equipment. |
+| The assessment uses a Student / Admin switch and sample data. | This lets the reviewer exercise both workflows without setting up accounts. Actual access control would be required for real student data. |
+
+## How the booking check works
+
+Suppose the lab has five Arduino kits. One approved booking uses two kits from 10:00 to 10:30. Another uses one kit from 10:15 to 10:45. From 10:15 to 10:30, three kits are in use at once, leaving two free. A student asking for three kits from 10:00 to 10:45 can submit a request, but approval fails because three kits must be free **for the whole interval**.
+
+The API checks the approved bookings that overlap the requested time. As those bookings start and end, it updates the number of kits in use and finds the highest count. It subtracts that count from the total stock to find how many kits stay free throughout the request. A booking ending at 10:15 releases its units at 10:15, so another booking can start at that same time.
+
+## When two approvals compete for the last unit
+
+1. The first approval to acquire the PostgreSQL lock on that equipment type checks availability, records the approval and commits.
+2. The other approval waits for the lock. When it gets the lock, it checks again and sees the first approval.
+3. The second request receives HTTP `409` if the stock is gone. It stays pending, and the admin can still reject it.
+
+The lock covers both the availability check and the status update in one transaction. The PostgreSQL integration test sends competing HTTP requests and verifies both the responses and the statuses saved in the database.
 
 ## Check availability
 
@@ -85,11 +103,16 @@ The date is a calendar day in the lab's time zone. The response contains `equipm
 
 The cap defaults to 24 hours and accepts 15-minute increments. It measures elapsed time, so 23:45 to 00:15 the next day uses 30 minutes. The server applies the saved cap at submission and requires the start to be in the future. A pending request can be submitted when all units in its interval are in use, provided its quantity fits the total inventory.
 
-Run `npm test` from `backend` to check overlap calculations, slot validation, daily availability and booking policy.
-
 ## Run the checks
 
-Run the commands from the repository root after installing dependencies in both apps. Set `TEST_DATABASE_URL` to a test PostgreSQL database whose user can create schemas. The integration and browser suites create and remove their own schemas.
+Run the commands from the repository root after installing dependencies in both apps. For the database and browser suites, create a test PostgreSQL database and set `TEST_DATABASE_URL` to its connection string. The database user must be able to create schemas. The suites start their own servers and create and remove their own schemas.
+
+```powershell
+$env:TEST_DATABASE_URL = 'postgresql://USER:PASSWORD@localhost:5432/ax10_booking_test'
+npm --prefix frontend exec -- playwright install chromium
+```
+
+On macOS or Linux, set it with `export TEST_DATABASE_URL='postgresql://USER:PASSWORD@localhost:5432/ax10_booking_test'`. Install Chromium with `--with-deps` as well if your Linux machine lacks its system libraries.
 
 | Command | What it checks |
 | --- | --- |
@@ -102,7 +125,26 @@ Run the commands from the repository root after installing dependencies in both 
 
 ## CI and deployment
 
-GitHub Actions checks every push and pull request. The deployment job depends on the checks passing and runs from `main` when Vercel credentials are configured and deployment is enabled. Vercel hosts the API and UI as separate projects. Neon hosts the seeded PostgreSQL database. See the [deployment guide](docs/phase-6-deployment.md) for configuration.
+1. A push or pull request triggers GitHub Actions. The runner installs dependencies from both lockfiles and starts a disposable PostgreSQL service for testing.
+2. The checks lint and type-check both apps, run the unit, database and browser tests, then open the production build locally to verify that it reaches the API.
+3. After the checks pass on `main`, the release job uses the Vercel CLI to build and deploy the NestJS API first. It checks that the equipment endpoint responds, then builds and deploys the React app with the public API URL.
+4. Playwright opens the live app and checks that it loads the seeded equipment from the API. The live API uses Neon PostgreSQL. A failing check prevents the release job from starting.
+
+See the [deployment guide](docs/phase-6-deployment.md) for configuration.
 
 - [Intentional failure branch](https://github.com/agent192007/ax10-lab-equipment-booking/tree/demo/failing-pipeline) contains a failing unit test for the assessment. Keep this branch out of `main`.
-- [Recorded failed run](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52940652232) failed at the unit-test step and skipped the deployment job. [Passing rerun after the revert](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52940772306).
+- [Recorded failed run](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52945653546) failed at the unit-test step and skipped the deployment job.
+- [Successful production run](https://github.com/agent192007/ax10-lab-equipment-booking/actions/runs/52971463214) passed the checks, deployed both apps and passed the live browser check.
+
+## Where I used AI
+
+I led the system design and chose the stack of NestJS, TypeScript, React, PostgreSQL and Vercel. I defined the main booking rules, including tracking inventory by equipment type, using 15-minute slots and allowing overnight bookings within an admin-configurable duration limit. I also shaped the student booking flow and the admin review process.
+
+I used OpenAI Codex to implement the design in phases. It wrote and revised the API, database migrations, React UI, tests and deployment workflow. It also helped explain implementation trade-offs, troubleshoot setup and draft the documentation. We verified the implementation with automated tests, GitHub Actions and browser checks on the live app.
+
+## What I would improve with another week
+
+1. **Require sign-in and enforce roles in the API.** Link each request to the signed-in student's account so students can only book under their own identity and see their own history. Restrict the review queue and booking settings to authorized admins.
+2. **Give students a booking history and a way to cancel.** Show upcoming and past requests with their latest status, including cancellations. Let students cancel their own future requests and release the reserved equipment if the request was approved.
+3. **Sort pending requests by urgency, then by who asked first.** Show the nearest upcoming booking date first, using the lab's calendar. Within each date, show the oldest submitted request first.
+4. **Let admins clear completed approvals from the active view.** Provide a bulk archive action for approved bookings whose end time has passed. Keep those bookings in history so students and admins can still look them up.
