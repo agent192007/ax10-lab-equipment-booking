@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
+const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/$/, '');
+
 export interface Equipment {
   id: string;
   name: string;
@@ -66,7 +68,7 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, options);
+  const response = await fetch(`${apiOrigin}/api${path}`, options);
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw new ApiError(data?.message ?? 'The booking service could not complete the request.', data?.code, data?.details);

@@ -1,0 +1,128 @@
+name: AX10 CI and deployment
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TEST_DATABASE_URL: postgresql://ax10:ax10_test@127.0.0.1:5432/ax10_ci
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ax10
+          POSTGRES_PASSWORD: ax10_test
+          POSTGRES_DB: ax10_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ax10 -d ax10_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install from lockfiles
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+      - name: API type check and unit tests
+        run: npm --prefix backend test
+      - name: PostgreSQL integration tests
+        run: npm --prefix backend run test:integration
+      - name: Frontend type check and production build
+        env:
+          VITE_API_ORIGIN: http://127.0.0.1:3000
+        run: npm --prefix frontend run build
+      - name: Install Chromium
+        run: npm --prefix frontend exec -- playwright install --with-deps chromium
+      - name: Desktop and mobile browser tests
+        run: npm --prefix frontend run test:e2e
+      - name: Check the production build in a browser
+        env:
+          FRONTEND_ORIGIN: http://127.0.0.1:4173
+          PORT: 3000
+        run: |
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          npm --prefix backend run db:migrate
+          npm --prefix backend run db:seed
+          node backend/dist/main.js &
+          api_pid=$!
+          node frontend/node_modules/vite/bin/vite.js preview frontend --host 127.0.0.1 --port 4173 --strictPort &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:3000/api/equipment > /dev/null
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused \
+            "$FRONTEND_ORIGIN" > /dev/null
+          node frontend/test/deployment-smoke.mjs "$FRONTEND_ORIGIN" http://127.0.0.1:3000
+
+  deploy:
+    name: Deploy the assessment demo
+    needs: verify
+    if: github.ref == 'refs/heads/main' && vars.VERCEL_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: ax10-vercel-production
+      cancel-in-progress: false
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      AX10_API_ORIGIN: ${{ vars.AX10_API_ORIGIN }}
+      AX10_WEB_ORIGIN: ${{ vars.AX10_WEB_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install deployment tools
+        env:
+          API_PROJECT_ID: ${{ vars.VERCEL_API_PROJECT_ID }}
+          WEB_PROJECT_ID: ${{ vars.VERCEL_WEB_PROJECT_ID }}
+        run: |
+          : "${VERCEL_TOKEN:?Set the VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Set the VERCEL_ORG_ID variable}"
+          : "${API_PROJECT_ID:?Set the VERCEL_API_PROJECT_ID variable}"
+          : "${WEB_PROJECT_ID:?Set the VERCEL_WEB_PROJECT_ID variable}"
+          : "${AX10_API_ORIGIN:?Set the AX10_API_ORIGIN variable}"
+          : "${AX10_WEB_ORIGIN:?Set the AX10_WEB_ORIGIN variable}"
+          npm install --global vercel@69.12.0
+          npm --prefix frontend ci
+          npm --prefix frontend exec -- playwright install --with-deps chromium
+      - name: Deploy NestJS API
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_API_PROJECT_ID }}
+        run: |
+          vercel pull --yes --environment=production
+          vercel build --prod
+          vercel deploy --prebuilt --prod --yes
+          mv .vercel "$RUNNER_TEMP/ax10-api-vercel"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            "${AX10_API_ORIGIN%/}/api/equipment" > /dev/null
+      - name: Deploy React UI
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_WEB_PROJECT_ID }}
+          VITE_API_ORIGIN: ${{ vars.AX10_API_ORIGIN }}
+        run: |
+          vercel pull --yes --environment=production
+          vercel build --prod
+          vercel deploy --prebuilt --prod --yes
+      - name: Verify the hosted student view
+        run: node frontend/test/deployment-smoke.mjs "$AX10_WEB_ORIGIN" "$AX10_API_ORIGIN"

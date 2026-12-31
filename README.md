@@ -76,3 +76,7 @@ Run `npm test` from `backend` to check overlap calculations, slot validation, da
 Approval locks the equipment row, then checks the pending request and available stock on the same PostgreSQL connection. A competing approval waits for that equipment row and checks stock again before it can reserve units. Rejection locks the request itself.
 
 From `backend`, set `TEST_DATABASE_URL` to a PostgreSQL connection string with permission to create a schema and run `npm run test:integration`. The test creates and removes its own schema.
+
+## CI and deployment
+
+GitHub Actions builds both apps and checks booking rules, PostgreSQL decisions, and desktop and mobile workflows on each push and pull request. A successful run on `main` can deploy the assessment demo to Vercel. See the [Phase 6 deployment guide](docs/phase-6-deployment.md) for the test plan and hosting setup.
