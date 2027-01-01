@@ -86,6 +86,30 @@ export class BookingService {
     return this.bookings.list(parseBookingStatus(statusInput)).catch(bookingStorageError);
   }
 
+  async lookupStatus(id: string, input: unknown) {
+    assertUuid(id, 'BOOKING');
+    const { studentName, studentRegNo } = (input ?? {}) as Record<string, unknown>;
+    if (typeof studentName !== 'string' || !studentName.trim() ||
+        typeof studentRegNo !== 'string' || !studentRegNo.trim()) {
+      throw new BadRequestException({
+        code: 'INVALID_STUDENT_DETAILS',
+        message: 'A registration number and display name are required.',
+      });
+    }
+
+    const match = await this.bookings.findStatus(id, studentName.trim(), studentRegNo.trim())
+      .catch(bookingStorageError);
+    if (!match) {
+      throw new NotFoundException({
+        code: 'BOOKING_NOT_FOUND',
+        message: 'No booking matched those details.',
+      });
+    }
+
+    const expired = match.status === 'PENDING' && match.startTime.getTime() <= Date.now();
+    return { status: expired ? 'EXPIRED' : match.status };
+  }
+
   async approve(bookingId: string) {
     assertUuid(bookingId, 'BOOKING');
 

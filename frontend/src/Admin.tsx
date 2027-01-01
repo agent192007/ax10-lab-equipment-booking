@@ -6,9 +6,11 @@ import {
 import { clock, dateLabel, labDate, useNow } from './time';
 
 type PolicyResource = ReturnType<typeof useResource<Policy>>;
-type Filter = BookingStatus | 'ALL';
+type DisplayStatus = BookingStatus | 'EXPIRED';
+type Filter = DisplayStatus | 'ALL';
 type Decision = 'approve' | 'reject';
-const filters: Filter[] = ['PENDING', 'ALL', 'APPROVED', 'REJECTED'];
+const filters: Filter[] = ['PENDING', 'ALL', 'APPROVED', 'REJECTED', 'EXPIRED'];
+const displayLabels = { ...statusLabels, EXPIRED: 'Expired' };
 
 function BookingSettings({ policy }: { policy: PolicyResource }) {
   const [draft, setDraft] = useState<string>();
@@ -116,7 +118,7 @@ function AvailabilityBar({ booking, zone, name }: { booking: Booking; zone: stri
   </section>;
 }
 
-export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zone: string; policy: PolicyResource }) {
+export function Admin({ equipment, zone }: { equipment: Equipment[]; zone: string }) {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('PENDING');
   const [search, setSearch] = useState('');
@@ -127,11 +129,16 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
   const inFlight = useRef(new Set<string>());
   const bookings = useResource<Booking[]>('/bookings');
   const names = new Map(equipment.map(({ id, name }) => [id, name]));
-  const totalUnits = equipment.reduce((total, item) => total + item.totalQuantity, 0);
-  const counts = (status: BookingStatus) => bookings.data?.filter((booking) => booking.status === status).length;
+  const displayStatus = (booking: Booking): DisplayStatus =>
+    booking.status === 'PENDING' && (Date.parse(booking.startTime) <= now || feedback[booking.id]?.expired)
+      ? 'EXPIRED'
+      : booking.status;
+  const counts = (status: BookingStatus) => bookings.data?.filter((booking) => displayStatus(booking) === status).length;
   const query = search.trim().toLowerCase();
-  const filtered = bookings.data?.filter((booking) => (filter === 'ALL' || booking.status === filter) && (!query || [booking.studentName, booking.studentRegNo, names.get(booking.equipmentId), booking.id].some((value) => value?.toLowerCase().includes(query)))) ?? [];
+  const filtered = bookings.data?.filter((booking) => (filter === 'ALL' || displayStatus(booking) === filter) && (!query || [booking.studentName, booking.studentRegNo, names.get(booking.equipmentId), booking.id].some((value) => value?.toLowerCase().includes(query)))) ?? [];
   const active = filtered.find((booking) => booking.id === selectedId) ?? filtered[0];
+
+  const activeStatus = active && displayStatus(active);
 
   async function decide(booking: Booking, decision: Decision) {
     const { id } = booking;
@@ -164,7 +171,7 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
         bookings.refresh();
       } else if (code === 'BOOKING_START_PASSED') {
         setFeedback((previous) => ({ ...previous, [id]: {
-          title: 'Approval expired', text: 'The start time has passed. You can still reject this request.', expired: true,
+          title: 'Approval expired', text: 'The start time has passed.', expired: true,
         } }));
       } else {
         setFeedback((previous) => ({ ...previous, [id]: { title: 'Decision could not be saved', text: errorMessage(error) } }));
@@ -186,7 +193,7 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
       </div>
       <div className="inbox-toolbar">
         <div className="filters" role="group" aria-label="Filter requests">
-          {filters.map((option) => <button type="button" className="button" key={option} aria-pressed={filter === option} onClick={() => { setFilter(option); setSelectedId(undefined); }}>{option === 'ALL' ? 'All' : statusLabels[option]}</button>)}
+          {filters.map((option) => <button type="button" className="button" key={option} aria-pressed={filter === option} onClick={() => { setFilter(option); setSelectedId(undefined); }}>{option === 'ALL' ? 'All' : displayLabels[option]}</button>)}
         </div>
         <input className="request-search" type="search" aria-label="Search requests" placeholder="Search requests…" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
@@ -196,11 +203,11 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
           <div className="queue-heading"><strong>Request queue</strong><span className="metadata">{filtered.length} requests · newest first</span></div>
           {bookings.loading && <p className="queue-state" role="status">Loading requests…</p>}
           {bookings.error && <div className="notice" role="alert">{bookings.error} <button type="button" className="button" onClick={bookings.refresh}>Retry</button></div>}
-          {bookings.data && filtered.length === 0 && <div className="empty-queue"><p>{query ? 'No matching requests.' : filter === 'ALL' ? 'No booking requests yet.' : `No ${statusLabels[filter].toLowerCase()} requests.`}</p>{filter !== 'ALL' && <button type="button" className="button" onClick={() => setFilter('ALL')}>View all requests</button>}</div>}
+          {bookings.data && filtered.length === 0 && <div className="empty-queue"><p>{query ? 'No matching requests.' : filter === 'ALL' ? 'No booking requests yet.' : `No ${displayLabels[filter].toLowerCase()} requests.`}</p>{filter !== 'ALL' && <button type="button" className="button" onClick={() => setFilter('ALL')}>View all requests</button>}</div>}
           <div className="requests">
             {filtered.map((booking) => <article className="request-card" key={booking.id} aria-label={`Request from ${booking.studentName}, ${booking.studentRegNo}`}>
               <button className="request-select" type="button" aria-pressed={active?.id === booking.id} onClick={() => { setSelectedId(booking.id); if (window.innerWidth <= 760) requestAnimationFrame(() => document.getElementById('selected-request')?.scrollIntoView({block: 'start'})); }}>
-                <span className="request-name">{booking.studentName}</span><span className="status" data-status={booking.status}>{statusLabels[booking.status]}</span>
+                <span className="request-name">{booking.studentName}</span><span className="status" data-status={displayStatus(booking)}>{displayLabels[displayStatus(booking)]}</span>
                 <span className="request-equipment">{names.get(booking.equipmentId) ?? booking.equipmentId} · {booking.quantity} {booking.quantity === 1 ? 'unit' : 'units'}</span>
                 <span className="metadata">{dateLabel(labDate(booking.startTime, zone))} · {clock(booking.startTime, zone)}–{clock(booking.endTime, zone)}</span>
               </button>
@@ -208,23 +215,30 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
           </div>
         </section>
         {active ? <section id="selected-request" className="card request-panel" aria-label={`Selected request from ${active.studentName}, ${active.studentRegNo}`}>
-          <div className="detail-heading"><div><h2>Request details</h2><p className="metadata request-id">{active.id}</p></div><span className="status" data-status={active.status}>{statusLabels[active.status]}</span></div>
+          <div className="detail-heading"><div><h2>Request details</h2><p className="metadata request-id">{active.id}</p></div><span className="status" data-status={activeStatus}>{activeStatus && displayLabels[activeStatus]}</span></div>
           <dl className="detail-fields">
             <div><dt>Student</dt><dd>{active.studentName}</dd></div><div><dt>Registration number</dt><dd>{active.studentRegNo}</dd></div>
             <div><dt>Equipment</dt><dd>{names.get(active.equipmentId) ?? active.equipmentId}</dd></div><div><dt>Quantity</dt><dd>{active.quantity} {active.quantity === 1 ? 'unit' : 'units'}</dd></div>
             <div className="detail-range"><dt>Booking interval</dt><dd><BookingRange booking={active} zone={zone} /></dd></div>
           </dl>
-          <AvailabilityBar key={`${active.id}:${active.status}`} booking={active} zone={zone} name={names.get(active.equipmentId) ?? 'Equipment'} />
+          {activeStatus === 'EXPIRED'
+            ? <p className="metadata">The start time passed before this request was approved.</p>
+            : <AvailabilityBar key={`${active.id}:${active.status}`} booking={active} zone={zone} name={names.get(active.equipmentId) ?? 'Equipment'} />}
           {feedback[active.id] && <div className="notice" role="alert"><strong>{feedback[active.id].title}</strong><p>{feedback[active.id].text}</p></div>}
-          {active.status === 'PENDING' && <div className="request-actions">
-            {Date.parse(active.startTime) <= now && <p className="metadata">The start time has passed.</p>}
+          {activeStatus === 'PENDING' && <div className="request-actions">
             <button type="button" className="button reject-button" disabled={Boolean(working[active.id])} onClick={() => void decide(active, 'reject')}>{working[active.id] === 'reject' ? 'Rejecting…' : 'Reject'}</button>
-            <button type="button" className="button approve-button" disabled={Boolean(working[active.id] || Date.parse(active.startTime) <= now || feedback[active.id]?.expired)} onClick={() => void decide(active, 'approve')}>{working[active.id] === 'approve' ? 'Approving…' : 'Approve'}</button>
+            <button type="button" className="button approve-button" disabled={Boolean(working[active.id])} onClick={() => void decide(active, 'approve')}>{working[active.id] === 'approve' ? 'Approving…' : 'Approve'}</button>
           </div>}
         </section> : <section className="card request-panel empty-panel"><h2>Request details</h2><p className="muted">Select a request to check availability and review it.</p></section>}
       </div>
-      <div className="admin-bottom"><BookingSettings policy={policy} /><section className="card admin-inventory" aria-labelledby="inventory-title"><h2 id="inventory-title">Equipment inventory</h2><p className="metadata">{equipment.length} types · {totalUnits} total units</p><dl>{equipment.map(({id, name, totalQuantity}) => <div key={id}><dt>{name}</dt><dd>{totalQuantity} {totalQuantity === 1 ? 'unit' : 'units'}</dd></div>)}</dl></section></div>
-      <p className="metadata admin-zone">Lab time ({zone})</p>
     </>
   );
+}
+
+export function AdminSettings({ equipment, zone, policy }: { equipment: Equipment[]; zone: string; policy: PolicyResource }) {
+  const totalUnits = equipment.reduce((total, item) => total + item.totalQuantity, 0);
+  return <>
+      <div className="admin-bottom"><BookingSettings policy={policy} /><section className="card admin-inventory" aria-labelledby="inventory-title"><h2 id="inventory-title">Equipment inventory</h2><p className="metadata">{equipment.length} types · {totalUnits} total units</p><dl>{equipment.map(({id, name, totalQuantity}) => <div key={id}><dt>{name}</dt><dd>{totalQuantity} {totalQuantity === 1 ? 'unit' : 'units'}</dd></div>)}</dl></section></div>
+      <p className="metadata admin-zone">Lab time ({zone})</p>
+  </>;
 }

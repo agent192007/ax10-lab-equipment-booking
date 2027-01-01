@@ -73,6 +73,7 @@ async function approve(page, registration) {
 }
 
 async function setDuration(page, hours) {
+  await page.getByRole('link', { name: 'Booking settings' }).filter({ visible: true }).click();
   await page.getByLabel('Maximum booking duration').fill(String(hours));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText(`Saved ${hours} hours.`, { exact: true }).waitFor();
@@ -248,8 +249,7 @@ test('Phase 5 against the NestJS API and PostgreSQL', { timeout: 150_000 }, asyn
     await t.test('simultaneous approvals show the losing request inline and it can be rejected', async () => {
       await fixture(arduino.id, arduino.totalQuantity, 'RACE-A', daysFromToday(5), '12:00', '12:30');
       await fixture(arduino.id, arduino.totalQuantity, 'RACE-B', daysFromToday(5), '12:00', '12:30');
-      await desktop.getByRole('button', { name: 'Admin', exact: true }).click();
-      await mobile.getByRole('button', { name: 'Admin', exact: true }).click();
+      await Promise.all([desktop.goto(`${origin}/?view=requests`), mobile.goto(`${origin}/?view=requests`)]);
       const results = await Promise.all([[desktop, 'RACE-A'], [mobile, 'RACE-B']].map(async ([page, registration]) => {
         const result = page.waitForResponse((response) => response.url().endsWith('/approve') && response.request().method() === 'PATCH');
         await (await selectRequest(page, registration)).getByRole('button', { name: 'Approve' }).click();

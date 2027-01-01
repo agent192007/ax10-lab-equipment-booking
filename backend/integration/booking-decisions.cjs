@@ -139,6 +139,37 @@ test('booking decisions against PostgreSQL', { timeout: 45_000 }, async (t) => {
       assert.equal((await repeatedDecision.json()).code, 'BOOKING_ALREADY_DECIDED');
     });
 
+    await t.test('student status lookup verifies details and returns only the status', async () => {
+      const id = await submit('STATUS-01');
+      const lookup = (bookingId, studentRegNo, studentName = '  test student  ') =>
+        fetch(baseUrl + '/bookings/' + bookingId + '/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentName, studentRegNo }),
+        });
+
+      const pending = await lookup(id, ' status-01 ');
+      assert.equal(pending.status, 200);
+      assert.equal(pending.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await pending.json(), { status: 'PENDING' });
+
+      const wrongRegistration = await lookup(id, 'incorrect');
+      const wrongName = await lookup(id, 'STATUS-01', 'Wrong name');
+      const unknown = await lookup(randomUUID(), 'STATUS-01');
+      for (const result of [wrongRegistration, wrongName, unknown]) {
+        assert.equal(result.status, 404);
+        assert.deepEqual(await result.json(), {
+          code: 'BOOKING_NOT_FOUND', message: 'No booking matched those details.',
+        });
+      }
+
+      await database.query(
+        "UPDATE booking SET start_time = now() - interval '1 hour' WHERE id = $1",
+        [id],
+      );
+      assert.deepEqual(await (await lookup(id, 'STATUS-01')).json(), { status: 'EXPIRED' });
+    });
+
     await t.test('invalid and unknown booking IDs return structured errors', async () => {
       const invalid = await decide('invalid', 'approve');
       assert.equal(invalid.status, 400);

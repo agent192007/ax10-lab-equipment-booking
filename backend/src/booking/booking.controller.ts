@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { BookingService } from './booking.service';
 
 @Controller('bookings')
@@ -13,6 +13,13 @@ export class BookingController {
   @Get()
   list(@Query('status') status: unknown) {
     return this.bookings.list(status);
+  }
+
+  @Post(':id/status')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  lookupStatus(@Param('id') id: string, @Body() input: unknown) {
+    return this.bookings.lookupStatus(id, input);
   }
 
   @Patch(':id/approve')

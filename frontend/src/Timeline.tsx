@@ -36,8 +36,10 @@ function ResourceRow({ item, date, zone, firstHour, quantity, now, disabled, onS
   const slots = day.data?.slots.filter((slot) => {const hour = Number(clock(slot.start, zone).slice(0, 2)); return hour >= firstHour && hour < firstHour + 3;}) ?? [];
   return <div className="resource-row compare-row"><div className="resource-label"><strong>{item.name}</strong><span>{item.totalQuantity} {item.totalQuantity === 1 ? 'unit' : 'units'}</span></div><div className="resource-track" style={{'--columns': slots.length || 12} as CSSProperties}>
     {day.loading ? <span className="resource-message">Loading…</span> : day.error ? <button className="button resource-message" onClick={day.refresh}>Retry availability</button> : slots.map((slot) => {
-      const unavailable = Date.parse(slot.start) <= now || slot.freeQuantity < quantity;
-      return <button key={slot.start} type="button" className="resource-slot" data-state={unavailable ? 'unavailable' : 'available'} disabled={unavailable || disabled} aria-label={`${item.name}, ${clock(slot.start, zone)}, ${slot.freeQuantity} units free`} title={`${clock(slot.start, zone)} · ${slot.freeQuantity} free`} onClick={() => onSelect(slot)} />;
+      const past = Date.parse(slot.start) <= now;
+      const unavailable = past || slot.freeQuantity < quantity;
+      const detail = past ? 'Past' : `${slot.freeQuantity} free`;
+      return <button key={slot.start} type="button" className="resource-slot" data-state={unavailable ? 'unavailable' : 'available'} disabled={unavailable || disabled} aria-label={`${item.name}, ${clock(slot.start, zone)}, ${detail}`} title={`${clock(slot.start, zone)} · ${detail}`} onClick={() => onSelect(slot)}>{!past && <span className="slot-free">{slot.freeQuantity}</span>}</button>;
     })}
   </div></div>;
 }
@@ -89,10 +91,10 @@ export function Timeline(props: TimelineProps) {
                 const offset = (labelCounts.get(label) ?? 0) > 1 ? ` (${new Intl.DateTimeFormat('en', {
                   timeZone: zone, timeZoneName: 'shortOffset',
                 }).formatToParts(new Date(slot.start)).find((part) => part.type === 'timeZoneName')?.value ?? zone})` : '';
-                const name = `${label} to ${end}${offset}, ${state}`;
+                const name = `${label} to ${end}${offset}, ${state}${past ? '' : `, ${slot.freeQuantity} free`}`;
                 return <button type="button" key={slot.start} className="slot" data-state={past || short ? 'unavailable' : picked ? 'selected' : 'available'}
                   aria-label={name} title={name} aria-pressed={picked && !past && !short} disabled={past || short || disabled}
-                  onClick={() => onSelect(slot)}><span className="slot-label">{label}</span></button>;
+                  onClick={() => onSelect(slot)}><span className="slot-label">{label}</span>{!past && <span className="slot-free">{slot.freeQuantity}</span>}</button>;
               })}
             </div></div>
             {props.equipment?.filter((item) => item.id !== props.chosenId).map((item) => <ResourceRow key={item.id} item={item} date={date} zone={zone} firstHour={firstHour} quantity={quantity} now={now} disabled={disabled} onSelect={(slot) => props.onOtherSlot?.(item, slot)} />)}

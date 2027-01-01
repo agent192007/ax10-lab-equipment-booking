@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ApiError, availabilityPath, errorMessage, json, request, slotsPath, useResource,
+  ApiError, availabilityPath, bookingStatusUrl, errorMessage, json, request, slotsPath, useResource,
   type Availability, type Booking, type DaySlots, type Equipment, type Policy, type Slot,
 } from './api';
 import { Timeline, type Selection } from './Timeline';
@@ -63,6 +63,8 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
   const [submitError, setSubmitError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<Booking>();
+  const [copyNotice, setCopyNotice] = useState<{ message: string; id: number }>();
+  const copyNoticeId = useRef(0);
   const submitting = useRef(false);
   const previousRange = useRef<Selection | undefined>(undefined);
   const confirmationTitle = useRef<HTMLHeadingElement>(null);
@@ -76,9 +78,15 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
   const startDate = selection ? labDate(selection.start, zone) : '';
   const endDate = selection ? labDate(selection.end, zone) : '';
   const returnedZone = day.data?.timeZone;
+  const statusLink = confirmation ? absoluteStatusLink(confirmation.id) : '';
 
   useEffect(() => { if (returnedZone) onZone(returnedZone); }, [returnedZone, onZone]);
   useEffect(() => { if (confirmation) confirmationTitle.current?.focus(); }, [confirmation]);
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timeout = window.setTimeout(() => setCopyNotice(undefined), 2600);
+    return () => window.clearTimeout(timeout);
+  }, [copyNotice]);
   useEffect(() => {
     if (selection && availability.data && availability.data.freeQuantity < quantity) {
       const previous = previousRange.current;
@@ -173,6 +181,19 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
     setSelection({start: slot.start, end: slot.end});
   }
 
+  function absoluteStatusLink(id: string) {
+    return new URL(bookingStatusUrl(id), window.location.href).href;
+  }
+
+  async function copyStatusLink(link: string) {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopyNotice({ message: 'Link copied', id: ++copyNoticeId.current });
+    } catch {
+      setCopyNotice({ message: 'Couldn’t copy. You can select and copy the link manually.', id: ++copyNoticeId.current });
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selection || !ready || submitting.current) return;
@@ -192,6 +213,7 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
         startTime: selection.start, endTime: selection.end,
       }));
       setConfirmation(booking);
+      void copyStatusLink(absoluteStatusLink(booking.id));
       previousRange.current = undefined;
       setSelection(undefined);
       setMessage('');
@@ -261,6 +283,10 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
           <h2 id="review-title" tabIndex={-1} ref={confirmationTitle}>Pending approval</h2>
           <p>Booking ID <strong className="booking-id">{confirmation.id}</strong></p>
           <p className="muted">Pending requests reserve no units.</p>
+          <div className="booking-status-link">
+            <a href={statusLink}>{statusLink}</a>
+            <button type="button" className="button tone" onClick={() => void copyStatusLink(statusLink)}>Copy link</button>
+          </div>
           <button type="button" className="button" onClick={() => setConfirmation(undefined)}>Make another request</button>
         </> : <>
           <h2 id="review-title" tabIndex={-1}>Review request</h2>
@@ -284,6 +310,9 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
           </form>
         </>}
       </aside>
+      <div className="copy-notice-region" role="status" aria-atomic="true">
+        {confirmation && copyNotice && <div key={copyNotice.id} className="copy-notice">{copyNotice.message}</div>}
+      </div>
     </div>
   );
 }

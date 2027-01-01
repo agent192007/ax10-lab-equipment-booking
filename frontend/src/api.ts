@@ -47,6 +47,12 @@ export interface Policy {
 }
 
 export const statusLabels = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' };
+export function bookingStatusUrl(id?: string) {
+  const query = new URLSearchParams({ view: 'status' });
+  if (id) query.set('id', id);
+  return `?${query}`;
+}
+
 export const policyPath = '/settings/booking';
 
 export function availabilityPath(id: string, start: string, end: string) {

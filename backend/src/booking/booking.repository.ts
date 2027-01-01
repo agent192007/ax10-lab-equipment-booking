@@ -49,6 +49,16 @@ export class BookingRepository {
     return rows[0];
   }
 
+  async findStatus(id: string, name: string, regNo: string) {
+    const { rows } = await this.database.pool.query<Pick<Booking, 'status' | 'startTime'>>(
+      `SELECT status, start_time AS "startTime"
+       FROM booking
+       WHERE id = $1 AND lower(student_name) = lower($2) AND lower(student_reg_no) = lower($3)`,
+      [id, name, regNo],
+    );
+    return rows[0] ?? null;
+  }
+
   async list(status?: BookingStatus): Promise<Booking[]> {
     const { rows } = await this.database.pool.query<Booking>(
       `SELECT ${bookingFields}
