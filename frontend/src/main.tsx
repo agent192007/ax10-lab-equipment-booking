@@ -55,7 +55,17 @@ function App() {
 
   return (
     <div className="shell">
+      <aside className="workspace-sidebar" aria-label="Workspace navigation">
+        <a className="brand" href="#workspace"><span className="brand-mark">AX</span>AX10 Labs</a>
+        <nav className="workspace-nav">
+          <a className="nav-current" href="#workspace" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/></svg>{role === 'student' ? 'Book equipment' : 'Requests'}</a>
+          {role === 'admin' && <a href="#booking-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/></svg>Booking settings</a>}
+        </nav>
+        <div className="sidebar-footer">AX10 · Lab workspace</div>
+      </aside>
       <header className="app-header">
+        <div className="header-brand"><span className="brand-mark">AX</span><strong>AX10 Labs</strong></div>
+        <span className="breadcrumb">Workspace / {role === 'student' ? 'Book equipment' : 'Requests'}</span>
         <nav className="role-switch" aria-label="Demo view">
           <button type="button" aria-pressed={role === 'student'} disabled={submitting} onClick={() => changeRole('student')}>Student</button>
           <button type="button" aria-pressed={role === 'admin'} disabled={submitting} onClick={() => changeRole('admin')}>Admin</button>
@@ -68,8 +78,9 @@ function App() {
           {theme === 'dark' ? 'Light mode' : 'Dark mode'}
         </button>
       </header>
-      <main>
+      <main id="workspace">
         {role === 'student' ? <h1>Book lab equipment</h1> : <h1>Booking requests</h1>}
+        <p className="page-description">{role === 'student' ? 'Select equipment and reserve your lab time.' : 'Review requests and manage equipment availability.'}</p>
         {catalog.loading && <p role="status">Loading equipment…</p>}
         {catalog.error && <div className="notice" role="alert">{catalog.error} <button className="button" onClick={catalog.refresh}>Retry</button></div>}
         {catalog.data && (role === 'student' ? (
@@ -78,6 +89,7 @@ function App() {
             : <p>No equipment is listed.</p>
         ) : <Admin equipment={catalog.data} zone={zone} policy={policy} />)}
       </main>
+      <nav className="mobile-nav" aria-label="Workspace navigation"><a href="#workspace" aria-current="page">{role === 'student' ? 'Book equipment' : 'Requests'}</a>{role === 'admin' && <a href="#booking-settings">Booking settings</a>}</nav>
     </div>
   );
 }

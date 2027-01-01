@@ -56,6 +56,7 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
   const [periodsByDate, setPeriodsByDate] = useState<Record<string, number>>({});
   const period = periodsByDate[date] ?? periodFor(now, zone);
   const [selection, setSelection] = useState<Selection>();
+  const [durationMinutes, setDurationMinutes] = useState(0);
   const [studentName, setStudentName] = useState('');
   const [studentRegNo, setStudentRegNo] = useState('');
   const [message, setMessage] = useState('');
@@ -143,7 +144,7 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
     const current = selection && Date.parse(selection.start) > clickedAt ? selection : undefined;
     const inside = current && current.start < slot.start && slot.end < current.end;
     const trimStart = inside && Date.parse(slot.start) - Date.parse(current.start) < Date.parse(current.end) - Date.parse(slot.end);
-    const next = {
+    const next = durationMinutes ? { start: slot.start, end: new Date(Date.parse(slot.start) + durationMinutes * 60000).toISOString() } : {
       start: current && !trimStart && current.start < slot.start ? current.start : slot.start,
       end: current && (!inside || trimStart) && current.end > slot.end ? current.end : slot.end,
     };
@@ -161,6 +162,15 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
     if (!current) previousRange.current = undefined;
     else if (availability.data && availability.data.freeQuantity >= quantity) previousRange.current = current;
     setSelection(next);
+  }
+
+  function selectOtherSlot(other: Equipment, slot: Slot) {
+    const nextQuantity = Math.min(quantity, other.totalQuantity);
+    if (slot.freeQuantity < nextQuantity || Date.parse(slot.start) <= Date.now()) return;
+    changeEquipment(other.id);
+    setDurationMinutes(0);
+    setQuantity(nextQuantity);
+    setSelection({start: slot.start, end: slot.end});
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -236,12 +246,12 @@ export function Student({ equipment, zone, onZone, policy, onSubmitting }: Stude
       </div>
       <div className="student-schedule">
         <DateStrip date={date} today={today} onDate={changeDate} disabled={saving} />
-        <Timeline date={date} zone={zone} period={period} onPeriod={(next) => setPeriodsByDate((viewed) => ({ ...viewed, [date]: next }))} slots={day.data?.slots}
+        <Timeline equipment={equipment} chosenId={item.id} onOtherSlot={selectOtherSlot} durationMinutes={durationMinutes} maxMinutes={cap === undefined ? undefined : cap * 60} onDuration={(minutes) => { setDurationMinutes(minutes); clearSelection(); }} date={date} zone={zone} period={period} onPeriod={(next) => setPeriodsByDate((viewed) => ({ ...viewed, [date]: next }))} slots={day.data?.slots}
           slotMinutes={day.data?.slotMinutes} loading={day.loading} error={day.error} retry={day.refresh} quantity={quantity}
           now={now} selection={selection} disabled={saving} onSelect={selectSlot} onClear={clearSelection} />
         {message && <p className="notice" role="status">{message}</p>}
         {ready && selection && !saving && <div className="quick-review">
-          <p><strong><time dateTime={selection.start}>{dateLabel(startDate)}, {clock(selection.start, zone)}</time> – <time dateTime={selection.end}>{startDate !== endDate && `${dateLabel(endDate)}, `}{clock(selection.end, zone)}</time></strong>
+          <p><strong>{item.name} · {quantity} {quantity === 1 ? 'unit' : 'units'}</strong><span><time dateTime={selection.start}>{dateLabel(startDate)}, {clock(selection.start, zone)}</time> - <time dateTime={selection.end}>{startDate !== endDate && `${dateLabel(endDate)}, `}{clock(selection.end, zone)}</time></span>
             <span className="metadata">{duration(selectionMs)} selected</span></p>
           <a className="button tone" href="#review-title">Review booking</a>
         </div>}

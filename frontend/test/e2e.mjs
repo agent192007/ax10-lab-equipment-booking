@@ -21,6 +21,13 @@ function daysFromToday(days) {
 
 const slot = (page, time) => page.getByRole('button', { name: new RegExp(`^${time} to `) });
 const row = (page, registration) => page.getByRole('article', { name: new RegExp(`, ${registration}$`) });
+const detail = (page, registration) => page.getByRole('region', { name: new RegExp(`Selected request from .+, ${registration}$`) });
+
+async function selectRequest(page, registration) {
+  await row(page, registration).getByRole('button').click();
+  await detail(page, registration).waitFor();
+  return detail(page, registration);
+}
 
 async function waitForStatus(locator, enabled) {
   await locator.waitFor();
@@ -59,7 +66,7 @@ async function submit(page, name, registration) {
 }
 
 async function approve(page, registration) {
-  await row(page, registration).getByRole('button', { name: 'Approve' }).click();
+  await (await selectRequest(page, registration)).getByRole('button', { name: 'Approve' }).click();
   await row(page, registration).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Approved', exact: true }).click();
   await row(page, registration).getByText('Approved', { exact: true }).waitFor();
@@ -245,17 +252,17 @@ test('Phase 5 against the NestJS API and PostgreSQL', { timeout: 150_000 }, asyn
       await mobile.getByRole('button', { name: 'Admin', exact: true }).click();
       const results = await Promise.all([[desktop, 'RACE-A'], [mobile, 'RACE-B']].map(async ([page, registration]) => {
         const result = page.waitForResponse((response) => response.url().endsWith('/approve') && response.request().method() === 'PATCH');
-        await row(page, registration).getByRole('button', { name: 'Approve' }).click();
+        await (await selectRequest(page, registration)).getByRole('button', { name: 'Approve' }).click();
         return { page, registration, status: (await result).status() };
       }));
       assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
       const loser = results.find(({ status }) => status === 409);
-      await row(loser.page, loser.registration).getByText('0 units available. Requested 5.').waitFor();
+      await detail(loser.page, loser.registration).getByText('0 units available. Requested 5.').waitFor();
       await row(loser.page, loser.registration).getByText('Pending', { exact: true }).waitFor();
       await row(loser.page, results.find(({ status }) => status === 200).registration).waitFor({ state: 'detached' });
       assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       await screenshot(loser.page, 'AX10-live-admin-conflict.png');
-      await row(loser.page, loser.registration).getByRole('button', { name: 'Reject' }).click();
+      await detail(loser.page, loser.registration).getByRole('button', { name: 'Reject' }).click();
       await row(loser.page, loser.registration).waitFor({ state: 'detached' });
       await loser.page.getByRole('button', { name: 'Rejected', exact: true }).click();
       await row(loser.page, loser.registration).getByText('Rejected', { exact: true }).waitFor();

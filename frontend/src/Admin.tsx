@@ -1,14 +1,14 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type CSSProperties } from 'react';
 import {
-  ApiError, errorMessage, json, policyPath, request, statusLabels, useResource,
-  type Booking, type BookingStatus, type Equipment, type Policy,
+  ApiError, availabilityPath, slotsPath, errorMessage, json, policyPath, request, statusLabels, useResource,
+  type Availability, type DaySlots, type Booking, type BookingStatus, type Equipment, type Policy,
 } from './api';
 import { clock, dateLabel, labDate, useNow } from './time';
 
 type PolicyResource = ReturnType<typeof useResource<Policy>>;
 type Filter = BookingStatus | 'ALL';
 type Decision = 'approve' | 'reject';
-const filters: Filter[] = ['ALL', 'PENDING', 'APPROVED', 'REJECTED'];
+const filters: Filter[] = ['PENDING', 'ALL', 'APPROVED', 'REJECTED'];
 
 function BookingSettings({ policy }: { policy: PolicyResource }) {
   const [draft, setDraft] = useState<string>();
@@ -84,16 +84,54 @@ function BookingRange({ booking, zone }: { booking: Booking; zone: string }) {
   </p>;
 }
 
+function AvailabilityBar({ booking, zone, name }: { booking: Booking; zone: string; name: string }) {
+  const day = useResource<DaySlots>(slotsPath(booking.equipmentId, labDate(booking.startTime, zone)));
+  const available = useResource<Availability>(availabilityPath(booking.equipmentId, booking.startTime, booking.endTime));
+  const slots = day.data?.slots ?? [];
+  const first = slots.findIndex((slot) => slot.end > booking.startTime);
+  const last = slots.findIndex((slot) => slot.start >= booking.endTime);
+  const start = Math.max(0, first - 4);
+  const end = Math.min(slots.length, Math.max(start + 12, (last < 0 ? slots.length : last) + 4));
+  const visible = first < 0 ? [] : slots.slice(start, end);
+  const tickStep = Math.max(2, Math.ceil(visible.length / 12) * 2);
+  const ticks = visible.flatMap((slot, i) => i % tickStep === 0 ? [{ label: clock(slot.start, zone), i }] : []);
+  if (visible.length) ticks.push({ label: clock(visible[visible.length - 1].end, zone), i: visible.length });
+  const free = available.data?.freeQuantity;
+  return <section className="availability-preview" aria-label="Equipment availability">
+    <h3>Availability ({name})</h3>
+    {day.loading && <p className="metadata" role="status">Loading availability…</p>}
+    {day.error && <p className="notice" role="alert">{day.error} <button className="button" onClick={day.refresh}>Retry</button></p>}
+    {visible.length > 0 && <div className="availability-chart">
+      <div className="availability-track" style={{ '--slot-count': visible.length } as CSSProperties}>
+        {visible.map((slot) => {
+          const selected = slot.start < booking.endTime && slot.end > booking.startTime;
+          const conflict = slot.freeQuantity < booking.quantity;
+          return <span key={slot.start} className="availability-cell" data-selected={selected} data-conflict={conflict && booking.status === 'PENDING'} title={`${clock(slot.start, zone)}–${clock(slot.end, zone)}: ${slot.freeQuantity} free${selected ? ', requested' : ''}`} />;
+        })}
+      </div>
+      <div className="availability-ticks">{ticks.map(({label, i}) => <span key={i} style={{left: `${i * 100 / visible.length}%`}}>{label}</span>)}</div>
+    </div>}
+    {labDate(booking.startTime, zone) !== labDate(booking.endTime, zone) && <p className="metadata">Showing the start date; capacity checks cover the full request.</p>}
+    {booking.status === 'PENDING' && (available.loading ? <p className="metadata" role="status">Checking full request capacity…</p> : available.error ? <p className="notice" role="alert">{available.error} <button className="button" onClick={available.refresh}>Retry</button></p> : free !== undefined ? <p className={`capacity-message ${free >= booking.quantity ? 'capacity-ok' : 'capacity-conflict'}`} role="status"><strong>{free >= booking.quantity ? 'Sufficient capacity' : 'Booking conflict'}</strong> · {free} {free === 1 ? 'unit' : 'units'} free</p> : null)}
+  </section>;
+}
+
 export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zone: string; policy: PolicyResource }) {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('PENDING');
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<string>();
   const [working, setWorking] = useState<Record<string, Decision>>({});
   const [feedback, setFeedback] = useState<Record<string, { title: string; text: string; expired?: boolean }>>({});
   const [notice, setNotice] = useState('');
   const inFlight = useRef(new Set<string>());
-  const bookings = useResource<Booking[]>(filter === 'ALL' ? '/bookings' : `/bookings?${new URLSearchParams({ status: filter })}`);
+  const bookings = useResource<Booking[]>('/bookings');
   const names = new Map(equipment.map(({ id, name }) => [id, name]));
   const totalUnits = equipment.reduce((total, item) => total + item.totalQuantity, 0);
+  const counts = (status: BookingStatus) => bookings.data?.filter((booking) => booking.status === status).length;
+  const query = search.trim().toLowerCase();
+  const filtered = bookings.data?.filter((booking) => (filter === 'ALL' || booking.status === filter) && (!query || [booking.studentName, booking.studentRegNo, names.get(booking.equipmentId), booking.id].some((value) => value?.toLowerCase().includes(query)))) ?? [];
+  const active = filtered.find((booking) => booking.id === selectedId) ?? filtered[0];
 
   async function decide(booking: Booking, decision: Decision) {
     const { id } = booking;
@@ -143,61 +181,50 @@ export function Admin({ equipment, zone, policy }: { equipment: Equipment[]; zon
 
   return (
     <>
-      <p className="muted admin-time">Lab time ({zone})</p>
-      <section className="card admin-inventory" aria-labelledby="inventory-title">
-        <h2 id="inventory-title">Equipment inventory</h2>
-        <p className="metadata">{equipment.length} equipment {equipment.length === 1 ? 'type' : 'types'} · {totalUnits} total {totalUnits === 1 ? 'unit' : 'units'}</p>
-        {equipment.length > 0 && (
-          <dl>
-            {equipment.map(({ id, name, totalQuantity }) => (
-              <div key={id}>
-                <dt>{name}</dt>
-                <dd>Max {totalQuantity} {totalQuantity === 1 ? 'unit' : 'units'}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </section>
+      <div className="metrics" aria-label="Booking totals">
+        {(['PENDING', 'APPROVED', 'REJECTED'] as const).map((status) => <div className="metric" key={status} data-status={status}><span>{statusLabels[status]}</span><strong>{counts(status) ?? '—'}</strong></div>)}
+      </div>
+      <div className="inbox-toolbar">
+        <div className="filters" role="group" aria-label="Filter requests">
+          {filters.map((option) => <button type="button" className="button" key={option} aria-pressed={filter === option} onClick={() => { setFilter(option); setSelectedId(undefined); }}>{option === 'ALL' ? 'All' : statusLabels[option]}</button>)}
+        </div>
+        <input className="request-search" type="search" aria-label="Search requests" placeholder="Search requests…" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      {notice && <p className="notice neutral" role="status">{notice}</p>}
       <div className="admin-grid">
-        <section aria-label="Booking requests">
-          <div className="filters" role="group" aria-label="Filter requests">
-            {filters.map((option) => <button type="button" className="button" key={option} aria-pressed={filter === option}
-              onClick={() => setFilter(option)}>{option === 'ALL' ? 'All' : statusLabels[option]}</button>)}
-          </div>
-          <div className="queue-heading"><span className="metadata">Newest first</span><a className="button settings-jump" href="#booking-settings">Booking settings</a></div>
-          {notice && <p className="notice neutral" role="status">{notice}</p>}
-          {bookings.loading && <p role="status">Loading requests…</p>}
+        <section className="card inbox" aria-label="Booking requests">
+          <div className="queue-heading"><strong>Request queue</strong><span className="metadata">{filtered.length} requests · newest first</span></div>
+          {bookings.loading && <p className="queue-state" role="status">Loading requests…</p>}
           {bookings.error && <div className="notice" role="alert">{bookings.error} <button type="button" className="button" onClick={bookings.refresh}>Retry</button></div>}
-          {bookings.data?.length === 0 && <div className="empty-queue">
-            <p>{filter === 'ALL' ? 'No booking requests yet.' : `No ${statusLabels[filter].toLowerCase()} requests.`}</p>
-            {filter !== 'ALL' && <button type="button" className="button" onClick={() => setFilter('ALL')}>View all requests</button>}
-          </div>}
+          {bookings.data && filtered.length === 0 && <div className="empty-queue"><p>{query ? 'No matching requests.' : filter === 'ALL' ? 'No booking requests yet.' : `No ${statusLabels[filter].toLowerCase()} requests.`}</p>{filter !== 'ALL' && <button type="button" className="button" onClick={() => setFilter('ALL')}>View all requests</button>}</div>}
           <div className="requests">
-            {bookings.data?.map((booking) => {
-              const row = feedback[booking.id];
-              const pending = booking.status === 'PENDING';
-              const expired = Date.parse(booking.startTime) <= now || row?.expired;
-              const busy = working[booking.id];
-              return (
-                <article className="card request-card" key={booking.id} aria-label={`Request from ${booking.studentName}, ${booking.studentRegNo}`}>
-                  <div className="request-details">
-                    <div className="student-details"><h2>{booking.studentName}</h2><p className="metadata">Reg. no. {booking.studentRegNo}</p></div>
-                    <div className="booking-details"><p><strong>{names.get(booking.equipmentId) ?? booking.equipmentId} · {booking.quantity} {booking.quantity === 1 ? 'unit' : 'units'}</strong></p><BookingRange booking={booking} zone={zone} /></div>
-                    <span className="status" data-status={booking.status}>{statusLabels[booking.status]}</span>
-                  </div>
-                  {pending && <div className="request-actions">
-                    {expired && !row?.expired && <p className="metadata">The start time has passed.</p>}
-                    <button type="button" className="button tone" disabled={Boolean(busy || expired)} onClick={() => void decide(booking, 'approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</button>
-                    <button type="button" className="button" disabled={Boolean(busy)} onClick={() => void decide(booking, 'reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</button>
-                  </div>}
-                  {row && <div className="notice" role="alert"><strong>{row.title}</strong><p>{row.text}</p></div>}
-                </article>
-              );
-            })}
+            {filtered.map((booking) => <article className="request-card" key={booking.id} aria-label={`Request from ${booking.studentName}, ${booking.studentRegNo}`}>
+              <button className="request-select" type="button" aria-pressed={active?.id === booking.id} onClick={() => { setSelectedId(booking.id); if (window.innerWidth <= 760) requestAnimationFrame(() => document.getElementById('selected-request')?.scrollIntoView({block: 'start'})); }}>
+                <span className="request-name">{booking.studentName}</span><span className="status" data-status={booking.status}>{statusLabels[booking.status]}</span>
+                <span className="request-equipment">{names.get(booking.equipmentId) ?? booking.equipmentId} · {booking.quantity} {booking.quantity === 1 ? 'unit' : 'units'}</span>
+                <span className="metadata">{dateLabel(labDate(booking.startTime, zone))} · {clock(booking.startTime, zone)}–{clock(booking.endTime, zone)}</span>
+              </button>
+            </article>)}
           </div>
         </section>
-        <BookingSettings policy={policy} />
+        {active ? <section id="selected-request" className="card request-panel" aria-label={`Selected request from ${active.studentName}, ${active.studentRegNo}`}>
+          <div className="detail-heading"><div><h2>Request details</h2><p className="metadata request-id">{active.id}</p></div><span className="status" data-status={active.status}>{statusLabels[active.status]}</span></div>
+          <dl className="detail-fields">
+            <div><dt>Student</dt><dd>{active.studentName}</dd></div><div><dt>Registration number</dt><dd>{active.studentRegNo}</dd></div>
+            <div><dt>Equipment</dt><dd>{names.get(active.equipmentId) ?? active.equipmentId}</dd></div><div><dt>Quantity</dt><dd>{active.quantity} {active.quantity === 1 ? 'unit' : 'units'}</dd></div>
+            <div className="detail-range"><dt>Booking interval</dt><dd><BookingRange booking={active} zone={zone} /></dd></div>
+          </dl>
+          <AvailabilityBar key={`${active.id}:${active.status}`} booking={active} zone={zone} name={names.get(active.equipmentId) ?? 'Equipment'} />
+          {feedback[active.id] && <div className="notice" role="alert"><strong>{feedback[active.id].title}</strong><p>{feedback[active.id].text}</p></div>}
+          {active.status === 'PENDING' && <div className="request-actions">
+            {Date.parse(active.startTime) <= now && <p className="metadata">The start time has passed.</p>}
+            <button type="button" className="button reject-button" disabled={Boolean(working[active.id])} onClick={() => void decide(active, 'reject')}>{working[active.id] === 'reject' ? 'Rejecting…' : 'Reject'}</button>
+            <button type="button" className="button approve-button" disabled={Boolean(working[active.id] || Date.parse(active.startTime) <= now || feedback[active.id]?.expired)} onClick={() => void decide(active, 'approve')}>{working[active.id] === 'approve' ? 'Approving…' : 'Approve'}</button>
+          </div>}
+        </section> : <section className="card request-panel empty-panel"><h2>Request details</h2><p className="muted">Select a request to check availability and review it.</p></section>}
       </div>
+      <div className="admin-bottom"><BookingSettings policy={policy} /><section className="card admin-inventory" aria-labelledby="inventory-title"><h2 id="inventory-title">Equipment inventory</h2><p className="metadata">{equipment.length} types · {totalUnits} total units</p><dl>{equipment.map(({id, name, totalQuantity}) => <div key={id}><dt>{name}</dt><dd>{totalQuantity} {totalQuantity === 1 ? 'unit' : 'units'}</dd></div>)}</dl></section></div>
+      <p className="metadata admin-zone">Lab time ({zone})</p>
     </>
   );
 }

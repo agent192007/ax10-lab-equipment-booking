@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
-import type { Slot } from './api';
+import { slotsPath, useResource, type DaySlots, type Equipment, type Slot } from './api';
 import { clock, dateLabel, periods } from './time';
 
 export interface Selection {
@@ -8,6 +8,12 @@ export interface Selection {
 }
 
 interface TimelineProps {
+  equipment?: Equipment[];
+  chosenId?: string;
+  onOtherSlot?: (item: Equipment, slot: Slot) => void;
+  durationMinutes?: number;
+  maxMinutes?: number;
+  onDuration?: (minutes: number) => void;
   date: string;
   zone: string;
   period: number;
@@ -23,6 +29,17 @@ interface TimelineProps {
   disabled: boolean;
   onSelect: (slot: Slot) => void;
   onClear: () => void;
+}
+
+function ResourceRow({ item, date, zone, firstHour, quantity, now, disabled, onSelect }: { item: Equipment; date: string; zone: string; firstHour: number; quantity: number; now: number; disabled: boolean; onSelect: (slot: Slot) => void }) {
+  const day = useResource<DaySlots>(slotsPath(item.id, date));
+  const slots = day.data?.slots.filter((slot) => {const hour = Number(clock(slot.start, zone).slice(0, 2)); return hour >= firstHour && hour < firstHour + 3;}) ?? [];
+  return <div className="resource-row compare-row"><div className="resource-label"><strong>{item.name}</strong><span>{item.totalQuantity} {item.totalQuantity === 1 ? 'unit' : 'units'}</span></div><div className="resource-track" style={{'--columns': slots.length || 12} as CSSProperties}>
+    {day.loading ? <span className="resource-message">Loading…</span> : day.error ? <button className="button resource-message" onClick={day.refresh}>Retry availability</button> : slots.map((slot) => {
+      const unavailable = Date.parse(slot.start) <= now || slot.freeQuantity < quantity;
+      return <button key={slot.start} type="button" className="resource-slot" data-state={unavailable ? 'unavailable' : 'available'} disabled={unavailable || disabled} aria-label={`${item.name}, ${clock(slot.start, zone)}, ${slot.freeQuantity} units free`} title={`${clock(slot.start, zone)} · ${slot.freeQuantity} free`} onClick={() => onSelect(slot)} />;
+    })}
+  </div></div>;
 }
 
 function moveFocus(event: KeyboardEvent<HTMLElement>) {
@@ -58,13 +75,14 @@ export function Timeline(props: TimelineProps) {
       <div className="timeline-row" key={firstHour}>
         <div className="slot-scroll">
           <div className="timeline-band" style={{ '--columns': columns } as CSSProperties}>
-            <div className="timeline-ticks" aria-hidden="true">
+            <div className="timeline-axis"><span className="resource-axis-label">Equipment</span><div className="timeline-ticks" aria-hidden="true">
               {ticks.map(({ label, index }) => <span key={index} style={{ left: `${index * 100 / columns}%` }}>{label}</span>)}
-            </div>
-            <div className="slot-track">
+            </div></div>
+            <div className="resource-row active-resource"><div className="resource-label"><strong>{props.equipment?.find((item) => item.id === props.chosenId)?.name}</strong><span>{props.equipment?.find((item) => item.id === props.chosenId)?.totalQuantity} units</span></div><div className="slot-track">
               {row.map(({ slot, label }) => {
                 const past = Date.parse(slot.start) <= now;
-                const short = slot.freeQuantity < quantity;
+                const fixedEnd = Date.parse(slot.start) + (props.durationMinutes ?? 0) * 60000;
+                const short = slot.freeQuantity < quantity || Boolean(props.durationMinutes && slots?.some((part) => part.start >= slot.start && Date.parse(part.start) < fixedEnd && part.freeQuantity < quantity));
                 const picked = Boolean(selection && slot.start >= selection.start && slot.end <= selection.end);
                 const state = past ? 'Past' : short ? 'Unavailable for this quantity' : picked ? 'Selected' : 'Available';
                 const end = clock(slot.end, zone);
@@ -74,9 +92,10 @@ export function Timeline(props: TimelineProps) {
                 const name = `${label} to ${end}${offset}, ${state}`;
                 return <button type="button" key={slot.start} className="slot" data-state={past || short ? 'unavailable' : picked ? 'selected' : 'available'}
                   aria-label={name} title={name} aria-pressed={picked && !past && !short} disabled={past || short || disabled}
-                  onClick={() => onSelect(slot)} />;
+                  onClick={() => onSelect(slot)}><span className="slot-label">{label}</span></button>;
               })}
-            </div>
+            </div></div>
+            {props.equipment?.filter((item) => item.id !== props.chosenId).map((item) => <ResourceRow key={item.id} item={item} date={date} zone={zone} firstHour={firstHour} quantity={quantity} now={now} disabled={disabled} onSelect={(slot) => props.onOtherSlot?.(item, slot)} />)}
           </div>
         </div>
       </div>
@@ -89,7 +108,8 @@ export function Timeline(props: TimelineProps) {
         <h2 id="time-title" tabIndex={-1} ref={heading}>Time range</h2>
         {selection && <button type="button" className="button clear-range" disabled={disabled} onClick={() => { onClear(); heading.current?.focus(); }}>Clear</button>}
       </div>
-      <p className="muted picker-instruction">{selection ? 'Select outside the range to extend it, or inside to trim the nearer end.' : `Choose a ${slotMinutes}-minute slot to start your range.`}</p>
+      <p className="muted picker-instruction">{props.durationMinutes ? 'Select an available start time for the chosen duration.' : selection ? 'Select outside the range to extend it, or inside to trim the nearer end.' : `Choose a ${slotMinutes}-minute slot to start your range.`}</p>
+      <label className="duration-picker">Booking duration<select value={props.durationMinutes ?? 0} onChange={(event) => props.onDuration?.(Number(event.target.value))} disabled={disabled}><option value={0}>Select a range</option>{Array.from({length: Math.min(16, Math.floor((props.maxMinutes ?? 240) / 15))}, (_, index) => (index + 1) * 15).map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}</select></label>
       <div className="period-switch" role="group" aria-label="Time of day">
         {periods.map((label, index) => <button type="button" key={label} aria-pressed={period === index} onClick={() => onPeriod(index)}>{label}</button>)}
       </div>
